@@ -67,6 +67,43 @@ struct ReferenceCounterOperator
   }
 };
 
+/// <summary>
+/// Intrusive reference-counter specialisation for vl::Object-derived types.
+///
+/// Instead of allocating a separate `new vint(0)` for the reference counter,
+/// this specialisation returns a pointer to the _refCounter member embedded
+/// directly inside each vl::Object.  Combined with Object::operator new
+/// delegating to a registered VLPP_ArenaBase (see vlpp_arena.h), each
+/// vl::Func&lt;&gt; construction becomes exactly ONE bump-pointer allocation
+/// instead of two separate heap traversals.
+///
+/// This is enabled via SFINAE only when T* is convertible to Object* (i.e. T
+/// is Object or a subclass).  For all other types the primary template above
+/// is used unchanged, so non-Object types are completely unaffected.
+/// </summary>
+template<typename T>
+struct ReferenceCounterOperator<T,
+  typename AcceptType<YesType, typename PointerConvertable<T, Object>::YesNoType>::Type>
+{
+  /// <summary>Return a pointer to the counter embedded in the Object.
+  /// No heap allocation is performed.</summary>
+  static __forceinline volatile vint* CreateCounter(T* reference)
+  {
+    reference->_refCounter = 0;
+    return &(reference->_refCounter);
+  }
+
+  /// <summary>Destroy the object.  The embedded counter lives inside the
+  /// object and must NOT be deleted separately.  Object::operator delete
+  /// is a no-op for arena-owned pointers, so arena-allocated Invokers are
+  /// handled transparently.</summary>
+  static __forceinline void DeleteReference(volatile vint* counter, void* reference)
+  {
+    (void)counter;  // embedded — nothing to free separately
+    delete (T*)reference;
+  }
+};
+
 /***********************************************************************
   Smart Ptr Class
 ***********************************************************************/

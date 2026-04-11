@@ -46,6 +46,12 @@
 
 #include <stdint.h>
 #include <stddef.h>
+// Arena allocator for vl::Object — must be included outside namespace vl.
+// When VCZH_CHECK_MEMORY_LEAKS is defined the macro `#define new ...` is
+// already in effect here; vlpp_arena.h's make<T>() uses placement ::new so
+// do NOT call make<T>() in that configuration (the automatic operator new
+// path below is unaffected).
+#include "vlpp_arena.h"
 #define abstract
 #define __thiscall
 #define __forceinline inline
@@ -234,11 +240,48 @@ struct TypeTuple
 ***********************************************************************/
 
 /// <summary>Base type of all classes.</summary>
+/// <remarks>
+/// Two arena-related enhancements are added here (see vlpp_arena.h):
+///   1. An embedded reference counter _refCounter eliminates the separate
+///      `new vint(0)` that Ptr<> previously allocated per Func<> object.
+///   2. operator new / operator delete delegate to a registered VLPP_ArenaBase
+///      (set via vlpp_set_arena()) for fast bump-pointer allocation instead of
+///      heap traversal.  Falls back to ::operator new when no arena is set.
+/// Both features are transparent: existing code needs no changes.
+/// </remarks>
 class Object
 {
   public:
+    // Embedded reference counter used by the Object-specialised
+    // ReferenceCounterOperator in Pointer.h.  Initialised to 0 in the
+    // constructor; Ptr<> increments/decrements it via a volatile vint*.
+    volatile vint _refCounter;
+
+    Object() : _refCounter(0)
+    {
+    }
+
     virtual ~Object()
     {
+    }
+
+    // Bump-pointer allocation from the registered arena, or heap fallback.
+    static void* operator new(size_t sz)
+    {
+      if (_vlpp_arena)
+      {
+        void* p = _vlpp_arena->allocate(sz, sizeof(void*));
+        if (p) return p;
+        // Arena exhausted — fall back to heap so we don't silently lose objects.
+      }
+      return ::operator new(sz);
+    }
+
+    // No-op for arena-owned pointers; calls ::operator delete otherwise.
+    static void operator delete(void* p)
+    {
+      if (_vlpp_arena && _vlpp_arena->owns(p)) return;
+      ::operator delete(p);
     }
 };
 
