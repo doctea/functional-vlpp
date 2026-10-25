@@ -55,6 +55,7 @@ template<typename R, typename ...TArgs>
 class Invoker : public Object
 {
   public:
+    virtual ~Invoker() = default;  // explicit inline dtor — avoids LTO ODR conflicts from comdat vtables
     virtual R Invoke(TArgs&& ...args) = 0;
 };
 
@@ -67,6 +68,7 @@ class StaticInvoker : public Invoker<R, TArgs...>
     R(*function)(TArgs ...args);
 
   public:
+    virtual ~StaticInvoker() = default;
     StaticInvoker(R(*_function)(TArgs...))
       : function(_function)
     {
@@ -88,6 +90,7 @@ class MemberInvoker : public Invoker<R, TArgs...>
     R(C::*function)(TArgs ...args);
 
   public:
+    virtual ~MemberInvoker() = default;
     MemberInvoker(C* _sender, R(C::*_function)(TArgs ...args))
       : sender(_sender)
       , function(_function)
@@ -109,6 +112,7 @@ class ObjectInvoker : public Invoker<R, TArgs...>
     C   function;
 
   public:
+    virtual ~ObjectInvoker() = default;
     ObjectInvoker(const C& _function)
       : function(_function)
     {
@@ -129,6 +133,7 @@ class ObjectInvoker<C, void, TArgs...> : public Invoker<void, TArgs...>
     C   function;
 
   public:
+    virtual ~ObjectInvoker() = default;
     ObjectInvoker(const C& _function)
       : function(_function)
     {
